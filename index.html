@@ -110,8 +110,10 @@ dialog::backdrop{background:rgba(0,0,0,.5)}
     </label>
     <label>Tôi nghe bằng <select id="myLang"></select></label>
     <label>Người kia nói <select id="theirLang"></select></label>
+    <label>Nghe từ <select id="srcSel"><option value="mic">Micro (nói chuyện trực tiếp)</option><option value="tab">Một tab trình duyệt, ví dụ YouTube (máy tính, Chrome/Edge)</option></select></label>
     <label class="chk"><input type="checkbox" id="mine"> Dịch lời tôi thành chữ cho họ đọc (dùng gấp đôi lượt miễn phí)</label>
     <label class="chk"><input type="checkbox" id="gate"> Tiết kiệm lượt: không gửi âm thanh lúc im lặng</label>
+    <label class="chk"><input type="checkbox" id="hp"> Tôi đeo tai nghe (giữ âm lượng đều, không bị iPhone tự hạ tiếng)</label>
     <label class="chk"><input type="checkbox" id="dbg"> Hiện dòng chẩn đoán</label>
     <small>Lời người kia được tự nhận ngôn ngữ. Mục "Người kia nói" quyết định lời bạn được dịch sang tiếng gì và giọng đọc của nút "Đọc to".</small>
     <small>Gói miễn phí có giới hạn số lượt mỗi phút và mỗi ngày, và Google có thể dùng dữ liệu để cải thiện sản phẩm. Hết lượt thì app báo, đợi một lúc là dùng tiếp.</small>
@@ -173,7 +175,7 @@ const PHR_COL = {"en": 1, "zh-Hans": 2, "zh-Hant": 2, "ja": 3, "ko": 4, "th": 5}
 const $ = id => document.getElementById(id);
 const ls = {get(k, d){try{const v = localStorage.getItem(k); return v == null ? d : JSON.parse(v)}catch(e){return d}}, set(k, v){try{localStorage.setItem(k, JSON.stringify(v))}catch(e){}}};
 
-const cfg = {key: ls.get("pd.key", ""), my: ls.get("pd.my", "vi"), their: ls.get("pd.their", "en"), mine: ls.get("pd.mine2", false), gate: ls.get("pd.gate", true), dbg: ls.get("pd.dbg", true)};
+const cfg = {key: ls.get("pd.key", ""), my: ls.get("pd.my", "vi"), their: ls.get("pd.their", "en"), mine: ls.get("pd.mine2", false), gate: ls.get("pd.gate", true), dbg: ls.get("pd.dbg", true), hp: ls.get("pd.hp", true), src: ls.get("pd.src", "mic")};
 let running = false, ctx = null, stream = null, node = null, src = null, wake = null, playAt = 0, outGain = null;
 let sessions = [];
 const lines = [];
@@ -182,14 +184,14 @@ const D = {sent: 0, ready: 0, audioIn: 0, txIn: 0, txOut: 0, lastSpeech: 0, lag:
 
 // ---------- giao diện ----------
 for (const id of ["myLang", "theirLang"]) $(id).innerHTML = LANGS.map(l => `<option value="${l[0]}">${l[1]}</option>`).join("");
-function fillSet(){ $("key").value = cfg.key; $("myLang").value = cfg.my; $("theirLang").value = cfg.their; $("mine").checked = cfg.mine; $("gate").checked = cfg.gate; $("dbg").checked = cfg.dbg; }
+function fillSet(){ $("key").value = cfg.key; $("myLang").value = cfg.my; $("theirLang").value = cfg.their; $("mine").checked = cfg.mine; $("gate").checked = cfg.gate; $("dbg").checked = cfg.dbg; $("hp").checked = cfg.hp; $("srcSel").value = cfg.src; }
 function intro(){ $("emptyText").textContent = `Người nước ngoài nói gì, bạn nghe ${nameOf(cfg.my)} trong tai. ` + (cfg.mine ? `Lời bạn được dịch sang ${nameOf(cfg.their)} thành chữ, bấm "Cho họ xem" để đưa họ đọc hoặc đọc to.` : `Muốn dịch cả lời bạn cho họ đọc, bật trong Cài đặt.`); }
 intro();
 const status = t => { $("status").textContent = t; };
 $("openSet").onclick = () => { if (running) return status("Tắt trước rồi mới đổi cài đặt"); fillSet(); $("set").showModal(); };
 $("setForm").addEventListener("submit", () => {
-  cfg.key = $("key").value.trim(); cfg.my = $("myLang").value; cfg.their = $("theirLang").value; cfg.mine = $("mine").checked; cfg.gate = $("gate").checked; cfg.dbg = $("dbg").checked;
-  ls.set("pd.key", cfg.key); ls.set("pd.my", cfg.my); ls.set("pd.their", cfg.their); ls.set("pd.mine2", cfg.mine); ls.set("pd.gate", cfg.gate); ls.set("pd.dbg", cfg.dbg);
+  cfg.key = $("key").value.trim(); cfg.my = $("myLang").value; cfg.their = $("theirLang").value; cfg.mine = $("mine").checked; cfg.gate = $("gate").checked; cfg.dbg = $("dbg").checked; cfg.hp = $("hp").checked; cfg.src = $("srcSel").value;
+  ls.set("pd.key", cfg.key); ls.set("pd.my", cfg.my); ls.set("pd.their", cfg.their); ls.set("pd.mine2", cfg.mine); ls.set("pd.gate", cfg.gate); ls.set("pd.dbg", cfg.dbg); ls.set("pd.hp", cfg.hp); ls.set("pd.src", cfg.src);
   intro();
 });
 $("clear").onclick = () => { lines.length = 0; cur.them = cur.me = null; $("log").querySelectorAll(".ln").forEach(e => e.remove()); $("empty").hidden = false; $("show").disabled = true; status("Đã xoá hội thoại"); };
@@ -424,7 +426,19 @@ async function start(){
     // Tạo và mở AudioContext ngay trong lúc bấm nút (iOS yêu cầu), rồi mới xin micro.
     try { ctx = new AC({sampleRate: 16000}); } catch (e) { ctx = new AC(); }
     const resumed = ctx.resume();
-    stream = await navigator.mediaDevices.getUserMedia({audio: {channelCount: 1, echoCancellation: true, noiseSuppression: true, autoGainControl: true}});
+    // Khử tiếng vọng làm iPhone tự hạ âm lượng phát mỗi khi micro nghe tiếng nói.
+    // Đeo tai nghe thì không cần khử vọng, nên tắt đi để tiếng dịch giữ đều.
+    const vp = !cfg.hp;
+    if (cfg.src === "tab") {
+      if (!navigator.mediaDevices.getDisplayMedia) throw new Error("Trình duyệt này không chia sẻ được tab. Dùng Chrome hoặc Edge trên máy tính.");
+      // Chọn tab YouTube và tích "Chia sẻ âm thanh của thẻ". Tiếng gốc của tab được tắt để chỉ nghe bản dịch.
+      stream = await navigator.mediaDevices.getDisplayMedia({video: true, audio: {suppressLocalAudioPlayback: true, echoCancellation: false, noiseSuppression: false, autoGainControl: false}, preferCurrentTab: false, selfBrowserSurface: "exclude"});
+      stream.getVideoTracks().forEach(t => t.stop());
+      if (!stream.getAudioTracks().length) { stream.getTracks().forEach(t => t.stop()); throw new Error("Chưa có âm thanh: khi chọn tab, nhớ bật \"Chia sẻ âm thanh của thẻ\"."); }
+      stream.getAudioTracks()[0].onended = () => { if (running) stop(); };
+    } else {
+      stream = await navigator.mediaDevices.getUserMedia({audio: {channelCount: 1, echoCancellation: vp, noiseSuppression: vp, autoGainControl: vp}});
+    }
     await resumed;
     try {
       await ctx.audioWorklet.addModule(url);
@@ -439,7 +453,11 @@ async function start(){
     node = new AudioWorkletNode(ctx, "down");
     const mute = ctx.createGain(); mute.gain.value = 0;
     src.connect(node); node.connect(mute); mute.connect(ctx.destination);
-    outGain = ctx.createGain(); outGain.gain.value = 1.6; outGain.connect(ctx.destination);
+    // Bộ nén âm: kéo đoạn nhỏ lên, ép đoạn to xuống, để giọng dịch nghe đều.
+    const comp = ctx.createDynamicsCompressor();
+    comp.threshold.value = -32; comp.knee.value = 12; comp.ratio.value = 10; comp.attack.value = 0.004; comp.release.value = 0.3;
+    const makeup = ctx.createGain(); makeup.gain.value = 2.2;
+    outGain = comp; comp.connect(makeup); makeup.connect(ctx.destination);
     D.rate = ctx.sampleRate;
   } catch (e) {
     cleanupAudio(); $("go").disabled = false;
