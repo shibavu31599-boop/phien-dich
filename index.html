@@ -171,21 +171,21 @@ function paint(l){
 function drop(l){ const i = lines.indexOf(l); if (i >= 0) lines.splice(i, 1); l.el.remove(); }
 
 // ---------- phiên dịch (WebSocket) ----------
+// Hai cách đặt cấu hình dịch; nếu máy chủ báo sai trường thì tự thử cách còn lại.
+let variant = ls.get("pd.variant", 0);
+function setupFor(target){
+  const tc = {targetLanguageCode: target, echoTargetLanguage: false};
+  const s = {model: `models/${MODEL}`, generationConfig: {responseModalities: ["AUDIO"]}, inputAudioTranscription: {}, outputAudioTranscription: {}};
+  if (variant === 0) s.generationConfig.translationConfig = tc; else s.translationConfig = tc;
+  return s;
+}
 function Session(target, playAudio){
   const s = {ws: null, ready: false, stopped: false, fails: 0};
   const who = playAudio ? "them" : "me";
   function connect(){
     const ws = new WebSocket(`${WS}?key=${encodeURIComponent(cfg.key)}`);
     s.ws = ws; s.ready = false;
-    ws.onopen = () => ws.send(JSON.stringify({setup: {
-      model: `models/${MODEL}`,
-      generationConfig: {
-        responseModalities: ["AUDIO"],
-        inputAudioTranscription: {},
-        outputAudioTranscription: {},
-        translationConfig: {targetLanguageCode: target, echoTargetLanguage: false}
-      }
-    }}));
+    ws.onopen = () => { s.sent = variant; ws.send(JSON.stringify({setup: setupFor(target)})); };
     ws.onmessage = async ev => {
       let obj;
       try { obj = JSON.parse(typeof ev.data === "string" ? ev.data : await ev.data.text()); } catch (e) { return; }
@@ -200,6 +200,11 @@ function Session(target, playAudio){
     ws.onclose = ev => {
       if (ws !== s.ws || s.stopped) return;
       const was = s.ready; s.ready = false;
+      if (!was && /Unknown name|Cannot find field/i.test(ev.reason || "") && !s.flipped) {
+        s.flipped = true;
+        if (s.sent === variant) { variant = 1 - variant; ls.set("pd.variant", variant); }
+        reconnect(200); return;
+      }
       if (!was) s.fails++;
       if (s.fails >= 3) { stop(); status("Không kết nối được: " + (ev.reason || "kiểm tra API key, mạng và tên mô hình")); return; }
       status("Mất kết nối, đang nối lại…");
