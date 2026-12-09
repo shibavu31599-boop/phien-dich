@@ -240,18 +240,39 @@ let muteUntil = 0;
 function speak(text, lang){
   lang = speakLang || lang; speakLang = null;
   if (!text) return;
+  if (!("speechSynthesis" in window)) return status("Trình duyệt này không có giọng đọc");
   try {
-    speechSynthesis.cancel();
+    // Khi micro đang tắt, báo iOS đây là phát âm thanh để không bị nút im lặng chặn.
+    if (!running && navigator.audioSession) navigator.audioSession.type = "playback";
+  } catch (e) {}
+  const go = () => {
     const u = new SpeechSynthesisUtterance(text);
-    u.lang = voiceOf(lang); u.rate = 0.95;
-    const v = speechSynthesis.getVoices().find(v => v.lang && v.lang.replace("_", "-").toLowerCase().startsWith(u.lang.slice(0, 2).toLowerCase()));
+    u.lang = voiceOf(lang); u.rate = 0.95; u.volume = 1;
+    const want = u.lang.toLowerCase(), base = want.slice(0, 2);
+    const vs = speechSynthesis.getVoices();
+    const v = vs.find(v => (v.lang || "").replace("_", "-").toLowerCase() === want) || vs.find(v => (v.lang || "").toLowerCase().startsWith(base));
     if (v) u.voice = v;
+    let started = false;
+    u.onstart = () => { started = true; status("Đang đọc…"); };
+    u.onend = () => { muteUntil = performance.now() + 600; status(running ? "Đang nghe · giữ màn hình sáng" : "Đã đọc xong"); };
+    u.onerror = e => { muteUntil = performance.now() + 600; status("Không đọc được (" + (e.error || "lỗi") + "). Kiểm tra nút im lặng và âm lượng."); };
     // Tạm ngừng gửi micro khi máy đang đọc, để app không tự dịch lại chính câu vừa đọc.
     muteUntil = performance.now() + 2500 + text.length * 140;
-    u.onend = u.onerror = () => { muteUntil = performance.now() + 600; };
+    speechSynthesis.resume();
     speechSynthesis.speak(u);
+    setTimeout(() => {
+      if (started) return;
+      if (!vs.length || !v) status(`Máy chưa có giọng đọc ${nameOf(lang)}: vào Cài đặt iPhone → Trợ năng → Nội dung được đọc → Giọng nói để tải.`);
+      else status("Máy chưa đọc. Tắt chế độ im lặng (nút gạt bên hông) và tăng âm lượng rồi thử lại.");
+    }, 1500);
+  };
+  try {
+    // Gọi dừng rồi đọc ngay thì Safari hay bỏ qua: chỉ dừng khi đang đọc, và chờ một chút.
+    if (speechSynthesis.speaking || speechSynthesis.pending) { speechSynthesis.cancel(); setTimeout(go, 150); }
+    else go();
   } catch (e) { status("Máy không đọc được ngôn ngữ này"); }
 }
+try { speechSynthesis.getVoices(); speechSynthesis.onvoiceschanged = () => speechSynthesis.getVoices(); } catch (e) {}
 
 function add(who, or, tr){
   const now = Date.now(), c = cur[who];
