@@ -60,8 +60,6 @@ dialog::backdrop{background:rgba(0,0,0,.5)}
 .sheet .row{display:flex;gap:10px;justify-content:flex-end;flex-wrap:wrap}
 .sheet .row button{height:46px;padding:0 16px;border-radius:12px;border:1px solid var(--line);background:transparent;cursor:pointer;font-weight:700}
 .sheet .row .main{background:var(--me);color:#fff;border:0}
-.cost{display:grid;grid-template-columns:1fr auto;gap:4px 12px;font-size:14px}
-.cost b{text-align:right;white-space:nowrap}
 
 .phr{display:grid;gap:8px}
 .phr button{text-align:left;padding:10px 12px;border-radius:12px;border:1px solid var(--line);background:transparent;cursor:pointer}
@@ -108,19 +106,18 @@ dialog::backdrop{background:rgba(0,0,0,.5)}
     <h2>Cài đặt</h2>
     <label>API key Gemini
       <input id="key" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Dán key bắt đầu bằng AIza…">
-      <small>Lấy ở aistudio.google.com → Get API key. Key chỉ lưu trong trình duyệt của máy này.</small>
+      <small>Lấy miễn phí ở aistudio.google.com → Get API key. Dùng key của dự án <b>chưa bật thanh toán</b> thì không bao giờ mất tiền. Key chỉ lưu trong trình duyệt của máy này.</small>
     </label>
     <label>Tôi nghe bằng <select id="myLang"></select></label>
     <label>Người kia nói <select id="theirLang"></select></label>
-    <label class="chk"><input type="checkbox" id="mine"> Dịch lời tôi thành chữ cho họ đọc (tốn gấp đôi)</label>
-    <label class="chk"><input type="checkbox" id="gate"> Tiết kiệm: không gửi âm thanh lúc im lặng</label>
+    <label class="chk"><input type="checkbox" id="mine"> Dịch lời tôi thành chữ cho họ đọc (dùng gấp đôi lượt miễn phí)</label>
+    <label class="chk"><input type="checkbox" id="gate"> Tiết kiệm lượt: không gửi âm thanh lúc im lặng</label>
     <label class="chk"><input type="checkbox" id="dbg"> Hiện dòng chẩn đoán</label>
     <small>Lời người kia được tự nhận ngôn ngữ. Mục "Người kia nói" quyết định lời bạn được dịch sang tiếng gì và giọng đọc của nút "Đọc to".</small>
-    <div class="cost" id="cost"></div>
+    <small>Gói miễn phí có giới hạn số lượt mỗi phút và mỗi ngày, và Google có thể dùng dữ liệu để cải thiện sản phẩm. Hết lượt thì app báo, đợi một lúc là dùng tiếp.</small>
     <div class="row">
       <button type="button" id="beep">Thử loa</button>
       <button type="button" id="clear">Xoá hội thoại</button>
-      <button type="button" id="resetCost">Đặt lại chi phí</button>
       <button class="main" value="ok">Lưu</button>
     </div>
   </form>
@@ -149,7 +146,6 @@ dialog::backdrop{background:rgba(0,0,0,.5)}
 const MODEL = "gemini-3.5-live-translate-preview"; // đổi ở đây nếu Google đổi tên mô hình
 const WS = "wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent";
 const GAP = 2500;                 // im lặng quá 2,5 giây thì sang câu mới
-const PRICE_IN = 0.0053, PRICE_OUT = 0.0315, VND = 26000; // USD/phút âm thanh vào/ra (bảng giá Google), tỷ giá ước tính
 
 const LANGS = [["vi","Tiếng Việt","vi-VN"],["en","Tiếng Anh","en-US"],["zh-Hans","Tiếng Trung (giản thể)","zh-CN"],["zh-Hant","Tiếng Trung (phồn thể)","zh-TW"],["ja","Tiếng Nhật","ja-JP"],["ko","Tiếng Hàn","ko-KR"],["th","Tiếng Thái","th-TH"],["lo","Tiếng Lào","lo-LA"],["km","Tiếng Khmer","km-KH"],["id","Tiếng Indonesia","id-ID"],["ms","Tiếng Malaysia","ms-MY"],["fil","Tiếng Philippines","fil-PH"],["hi","Tiếng Hindi","hi-IN"],["ru","Tiếng Nga","ru-RU"],["fr","Tiếng Pháp","fr-FR"],["de","Tiếng Đức","de-DE"],["es","Tiếng Tây Ban Nha","es-ES"],["it","Tiếng Ý","it-IT"],["pt-BR","Tiếng Bồ Đào Nha","pt-BR"],["ar","Tiếng Ả Rập","ar-SA"]];
 const nameOf = c => (LANGS.find(l => l[0] === c) || [c, c])[1];
@@ -182,26 +178,14 @@ let running = false, ctx = null, stream = null, node = null, src = null, wake = 
 let sessions = [];
 const lines = [];
 const cur = {them: null, me: null};
-const total = ls.get("pd.cost", {inMin: 0, outMin: 0});
 const D = {sent: 0, ready: 0, audioIn: 0, txIn: 0, txOut: 0, lastSpeech: 0, lag: null, msgs: 0, last: "", rate: 0};
 
 // ---------- giao diện ----------
 for (const id of ["myLang", "theirLang"]) $(id).innerHTML = LANGS.map(l => `<option value="${l[0]}">${l[1]}</option>`).join("");
-function fillSet(){ $("key").value = cfg.key; $("myLang").value = cfg.my; $("theirLang").value = cfg.their; $("mine").checked = cfg.mine; $("gate").checked = cfg.gate; $("dbg").checked = cfg.dbg; showCost(); }
+function fillSet(){ $("key").value = cfg.key; $("myLang").value = cfg.my; $("theirLang").value = cfg.their; $("mine").checked = cfg.mine; $("gate").checked = cfg.gate; $("dbg").checked = cfg.dbg; }
 function intro(){ $("emptyText").textContent = `Người nước ngoài nói gì, bạn nghe ${nameOf(cfg.my)} trong tai. ` + (cfg.mine ? `Lời bạn được dịch sang ${nameOf(cfg.their)} thành chữ, bấm "Cho họ xem" để đưa họ đọc hoặc đọc to.` : `Muốn dịch cả lời bạn cho họ đọc, bật trong Cài đặt.`); }
 intro();
 const status = t => { $("status").textContent = t; };
-const usd = x => "$" + x.toFixed(x < 1 ? 3 : 2) + " ≈ " + Math.round(x * VND).toLocaleString("vi-VN") + "đ";
-function showCost(){
-  const t = total.inMin * PRICE_IN + total.outMin * PRICE_OUT;
-  $("cost").innerHTML = "";
-  for (const [k, v] of [["Âm thanh đã gửi", total.inMin.toFixed(1) + " phút"], ["Bản dịch đã nhận", total.outMin.toFixed(1) + " phút"], ["Chi phí ước tính (gói trả phí)", usd(t)]]) {
-    const a = document.createElement("span"); a.textContent = k;
-    const b = document.createElement("b"); b.textContent = v;
-    $("cost").append(a, b);
-  }
-}
-
 $("openSet").onclick = () => { if (running) return status("Tắt trước rồi mới đổi cài đặt"); fillSet(); $("set").showModal(); };
 $("setForm").addEventListener("submit", () => {
   cfg.key = $("key").value.trim(); cfg.my = $("myLang").value; cfg.their = $("theirLang").value; cfg.mine = $("mine").checked; cfg.gate = $("gate").checked; cfg.dbg = $("dbg").checked;
@@ -209,7 +193,6 @@ $("setForm").addEventListener("submit", () => {
   intro();
 });
 $("clear").onclick = () => { lines.length = 0; cur.them = cur.me = null; $("log").querySelectorAll(".ln").forEach(e => e.remove()); $("empty").hidden = false; $("show").disabled = true; status("Đã xoá hội thoại"); };
-$("resetCost").onclick = () => { total.inMin = total.outMin = 0; ls.set("pd.cost", total); showCost(); };
 
 let cardText = "";
 function openCard(tr, or){ cardText = tr; $("cardBig").textContent = tr; $("cardSmall").textContent = or || ""; $("card").classList.add("open"); }
@@ -328,12 +311,9 @@ function Session(target, playAudio){
       D.msgs++; D.last = Object.keys(obj).join(",").slice(0, 40);
       if (obj.setupComplete) { D.ready++; s.ready = true; s.fails = 0; if (playAudio) status("Đang nghe · giữ màn hình sáng"); }
       if (obj.goAway) { reconnect(100); return; }
-      if (obj.error) status(obj.error.message || "Lỗi từ máy chủ");
+      if (obj.error) status(/quota|exhausted|rate/i.test(obj.error.message || "") ? "Hết lượt miễn phí lúc này, đợi một lúc rồi thử lại." : (obj.error.message || "Lỗi từ máy chủ"));
       const sc = obj.serverContent; if (!sc) return;
       if (sc.modelTurn && sc.modelTurn.parts) for (const p of sc.modelTurn.parts) if (p.inlineData && p.inlineData.data) {
-        // Mọi giọng dịch trả về đều bị tính tiền, kể cả phiên "lời tôi" không phát ra loa.
-        const sec = (p.inlineData.data.length * 3 / 4) / 48000;
-        total.outMin += sec / 60;
         if (playAudio) { D.audioIn++; if (D.lastSpeech) D.lag = (performance.now() - D.lastSpeech) / 1000; play(p.inlineData.data); }
       }
       if (sc.inputTranscription && sc.inputTranscription.text) { D.txIn++; add(who, sc.inputTranscription.text, ""); }
@@ -346,6 +326,12 @@ function Session(target, playAudio){
         s.flipped = true;
         if (s.sent === variant) { variant = 1 - variant; ls.set("pd.variant", variant); }
         reconnect(200); return;
+      }
+      const why = (ev.reason || "") + " " + ev.code;
+      if (/quota|exhausted|rate limit|429|billing/i.test(why)) {
+        stop();
+        status("Hết lượt miễn phí của Google lúc này. Đợi khoảng 1 phút (hoặc sang ngày mới nếu hết lượt trong ngày) rồi bấm Bật lại.");
+        return;
       }
       if (!was) s.fails++;
       if (s.fails >= 3) { stop(); status("Không kết nối được: " + (ev.reason || "kiểm tra API key, mạng và tên mô hình")); return; }
@@ -473,7 +459,7 @@ async function start(){
     for (const c of chunks) {
       const d = b64(c); D.sent++;
       let any = false;
-      for (const s of sessions) if (s.send(d)) { any = true; total.inMin += 0.1 / 60; }
+      for (const s of sessions) if (s.send(d)) any = true;
       if (!any) D.sent--;
     }
   };
@@ -495,14 +481,11 @@ function stop(){
   sessions.forEach(s => s.stop()); sessions = [];
   cleanupAudio();
   try { wake && wake.release(); } catch (e) {} wake = null;
-  ls.set("pd.cost", total);
   $("lvl").style.width = "0";
   $("go").textContent = "Bật"; $("go").classList.remove("on");
   for (const w of ["them", "me"]) { const c = cur[w]; if (c && !c.l.tr.trim()) drop(c.l); cur[w] = null; }
-  const t = total.inMin * PRICE_IN + total.outMin * PRICE_OUT;
-  status("Đã tắt · tổng chi phí ước tính " + usd(t));
+  status("Đã tắt");
 }
-setInterval(() => { if (running) ls.set("pd.cost", total); }, 10000);
 
 $("go").onclick = () => running ? stop() : start();
 $("beep").onclick = () => {
