@@ -33,6 +33,7 @@ main{flex:1;overflow:auto;padding:16px;display:flex;flex-direction:column;gap:12
 
 footer{border-top:1px solid var(--line);padding:12px 16px max(12px,env(safe-area-inset-bottom));display:grid;gap:10px;background:var(--paper)}
 #status{font-size:13px;color:var(--soft);text-align:center;margin:0;min-height:1.5em}
+#diag{font:12px/1.4 ui-monospace,monospace;color:var(--soft);text-align:center;margin:0}
 .meter{height:5px;border-radius:3px;background:var(--line);overflow:hidden}
 .meter i{display:block;height:100%;width:0;background:var(--me);transition:width .1s linear}
 .btns{display:grid;grid-template-columns:1fr 1.4fr;gap:10px}
@@ -67,6 +68,7 @@ dialog::backdrop{background:rgba(0,0,0,.5)}
 <header>
   <h1>Phiên dịch</h1>
   <div style="display:flex;gap:8px">
+    <button class="icon" id="beep">Thử loa</button>
     <button class="icon" id="clear">Xoá</button>
     <button class="icon" id="openSet">Cài đặt</button>
   </div>
@@ -82,6 +84,7 @@ dialog::backdrop{background:rgba(0,0,0,.5)}
 
 <footer>
   <p id="status" role="status">Đã tắt</p>
+  <p id="diag"></p>
   <div class="meter" aria-hidden="true"><i id="lvl"></i></div>
   <div class="btns">
     <button id="show" disabled>Cho họ xem</button>
@@ -124,6 +127,9 @@ const ls = {get(k, d){try{const v = localStorage.getItem(k); return v == null ? 
 const cfg = {key: ls.get("pd.key", ""), my: ls.get("pd.my", "vi"), their: ls.get("pd.their", "en"), mine: ls.get("pd.mine", true)};
 let running = false, ctx = null, stream = null, node = null, src = null, wake = null, playAt = 0;
 let sessions = [];
+const D = {sent: 0, ready: 0, audioIn: 0, txIn: 0, txOut: 0, lastSpeech: 0, lag: null, msgs: 0, last: ""};
+function diag(){ $("diag").textContent = running ? `kết nối ${D.ready}/${sessions.length} · gửi ${(D.sent/10).toFixed(0)}s · nhận ${D.msgs} gói · tiếng dịch ${D.audioIn} · chữ ${D.txIn}/${D.txOut}` + (D.lag != null ? ` · trễ ~${D.lag.toFixed(1)}s` : "") + (D.last ? ` · ${D.last}` : "") : ""; }
+setInterval(diag, 500);
 const lines = []; // {who, or, tr, el}
 const cur = {them: null, me: null};
 
@@ -189,17 +195,20 @@ function Session(target, playAudio){
     ws.onmessage = async ev => {
       let obj;
       try { obj = JSON.parse(typeof ev.data === "string" ? ev.data : await ev.data.text()); } catch (e) { return; }
-      if (obj.setupComplete) { s.ready = true; s.fails = 0; if (playAudio) status("Đang nghe · giữ màn hình sáng"); }
+      D.msgs++; D.last = Object.keys(obj).join(",").slice(0, 40);
+      if (obj.setupComplete) { D.ready++; s.ready = true; s.fails = 0; if (playAudio) status("Đang nghe · giữ màn hình sáng"); }
       if (obj.goAway) { reconnect(100); return; }
       if (obj.error) status(obj.error.message || "Lỗi từ máy chủ");
       const sc = obj.serverContent; if (!sc) return;
-      if (playAudio && sc.modelTurn && sc.modelTurn.parts) for (const p of sc.modelTurn.parts) if (p.inlineData && p.inlineData.data) play(p.inlineData.data);
+      if (playAudio && sc.modelTurn && sc.modelTurn.parts) for (const p of sc.modelTurn.parts) if (p.inlineData && p.inlineData.data) { D.audioIn++; if (D.lastSpeech) D.lag = (performance.now() - D.lastSpeech) / 1000; play(p.inlineData.data); }
+      if (sc.inputTranscription && sc.inputTranscription.text) D.txIn++;
+      if (sc.outputTranscription && sc.outputTranscription.text) D.txOut++;
       if (sc.inputTranscription && sc.inputTranscription.text) add(who, sc.inputTranscription.text, "");
       if (sc.outputTranscription && sc.outputTranscription.text) add(who, "", sc.outputTranscription.text);
     };
     ws.onclose = ev => {
       if (ws !== s.ws || s.stopped) return;
-      const was = s.ready; s.ready = false;
+      const was = s.ready; s.ready = false; if (was) D.ready--;
       if (!was && /Unknown name|Cannot find field/i.test(ev.reason || "") && !s.flipped) {
         s.flipped = true;
         if (s.sent === variant) { variant = 1 - variant; ls.set("pd.variant", variant); }
@@ -265,6 +274,7 @@ async function start(){
   if (!cfg.key) { fillSet(); $("set").showModal(); return status("Hãy dán API key Gemini trước"); }
   $("go").disabled = true; status("Đang mở micro…");
   try {
+    try { if (navigator.audioSession) navigator.audioSession.type = "play-and-record"; } catch (e) {}
     ctx = new (window.AudioContext || window.webkitAudioContext)();
     await ctx.resume();
     stream = await navigator.mediaDevices.getUserMedia({audio: {channelCount: 1, echoCancellation: true, noiseSuppression: true, autoGainControl: true}});
@@ -277,10 +287,12 @@ async function start(){
     cleanupAudio(); $("go").disabled = false;
     return status(e && e.name === "NotAllowedError" ? "Bạn chưa cho phép micro. Vào cài đặt trình duyệt để bật lại." : "Không mở được micro: " + (e && e.message || e));
   }
+  Object.assign(D, {sent: 0, ready: 0, audioIn: 0, txIn: 0, txOut: 0, lastSpeech: 0, lag: null, msgs: 0, last: ""});
   sessions = [Session(cfg.my, true)];
   if (cfg.mine && cfg.their !== cfg.my) sessions.push(Session(cfg.their, false));
   node.port.onmessage = ev => {
     $("lvl").style.width = Math.min(100, ev.data.lvl * 400) + "%";
+    D.sent++; if (ev.data.lvl > 0.04) D.lastSpeech = performance.now();
     const d = b64(ev.data.pcm);
     for (const s of sessions) s.send(d);
   };
@@ -309,6 +321,16 @@ function stop(){
 }
 
 $("go").onclick = () => running ? stop() : start();
+$("beep").onclick = () => {
+  try {
+    const c = ctx || new (window.AudioContext || window.webkitAudioContext)();
+    c.resume(); const o = c.createOscillator(), g = c.createGain();
+    o.frequency.value = 660; g.gain.value = 0.2; o.connect(g); g.connect(c.destination);
+    o.start(); o.stop(c.currentTime + 0.4);
+    if (!ctx) setTimeout(() => c.close(), 800);
+    status("Nếu nghe tiếng bíp là loa/tai nghe hoạt động");
+  } catch (e) { status("Không phát được âm thanh: " + e.message); }
+};
 if (!cfg.key) { fillSet(); try { $("set").showModal(); } catch (e) {} }
 }
 </script>
