@@ -1,0 +1,311 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="theme-color" content="#17171f">
+<title>Phiên dịch</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;700&display=swap" rel="stylesheet">
+<style>
+:root{--me:#e8432e;--ink:#17171f;--paper:#f4f1ea;--line:rgba(23,23,31,.12);--soft:rgba(23,23,31,.6)}
+@media (prefers-color-scheme:dark){:root{--ink:#f4f1ea;--paper:#121218;--line:rgba(244,241,234,.14);--soft:rgba(244,241,234,.6)}}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%;margin:0}
+body{font:16px/1.5 "Be Vietnam Pro",system-ui,sans-serif;background:var(--paper);color:var(--ink);display:flex;flex-direction:column;overflow:hidden}
+button,select,input{font:inherit;color:inherit}
+:focus-visible{outline:3px solid #ffd23f;outline-offset:2px}
+@media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+
+header{display:flex;align-items:center;justify-content:space-between;padding:max(10px,env(safe-area-inset-top)) 16px 10px;border-bottom:1px solid var(--line)}
+header h1{font-size:18px;margin:0}
+.icon{height:40px;padding:0 12px;border-radius:10px;border:1px solid var(--line);background:transparent;cursor:pointer}
+
+main{flex:1;overflow:auto;padding:16px;display:flex;flex-direction:column;gap:12px}
+.empty h2{font-size:22px;line-height:1.2;margin:28px 0 8px}
+.empty p{color:var(--soft);margin:0 0 8px}
+.ln{max-width:88%;padding:10px 12px;border-radius:14px;background:var(--line)}
+.ln.me{align-self:flex-end;background:color-mix(in srgb,var(--me) 14%,transparent);text-align:right}
+.ln .tr{font-size:19px;font-weight:700;line-height:1.3;overflow-wrap:anywhere}
+.ln .or{font-size:14px;color:var(--soft);overflow-wrap:anywhere}
+.ln .who{font-size:12px;color:var(--soft);opacity:.8}
+
+footer{border-top:1px solid var(--line);padding:12px 16px max(12px,env(safe-area-inset-bottom));display:grid;gap:10px;background:var(--paper)}
+#status{font-size:13px;color:var(--soft);text-align:center;margin:0;min-height:1.5em}
+.meter{height:5px;border-radius:3px;background:var(--line);overflow:hidden}
+.meter i{display:block;height:100%;width:0;background:var(--me);transition:width .1s linear}
+.btns{display:grid;grid-template-columns:1fr 1.4fr;gap:10px}
+.btns button{height:56px;border-radius:14px;border:0;cursor:pointer;font-weight:700;font-size:17px}
+#show{background:var(--line)}
+#show:disabled{opacity:.4}
+#go{background:var(--me);color:#fff}
+#go.on{background:var(--ink);color:var(--paper)}
+
+dialog{border:0;padding:0;background:transparent;max-width:none;max-height:none}
+dialog::backdrop{background:rgba(0,0,0,.5)}
+.sheet{width:min(560px,100vw);background:var(--paper);color:var(--ink);border-radius:18px;padding:18px;display:grid;gap:14px}
+.sheet h2{margin:0;font-size:20px}
+.sheet label{display:grid;gap:6px;font-weight:500}
+.sheet input,.sheet select{height:48px;border-radius:12px;border:1px solid var(--line);background:transparent;padding:0 12px;font-size:16px}
+.sheet select option{color:#17171f}
+.sheet .chk{display:flex;align-items:center;gap:10px;font-weight:400}
+.sheet .chk input{width:22px;height:22px}
+.sheet small{color:var(--soft);font-weight:400}
+.sheet .row{display:flex;gap:10px;justify-content:flex-end}
+.sheet .row button{height:46px;padding:0 18px;border-radius:12px;border:0;cursor:pointer;font-weight:700}
+#saveSet{background:var(--me);color:#fff}
+
+#card{position:fixed;inset:0;background:#000;color:#fff;display:none;flex-direction:column;justify-content:center;align-items:center;padding:28px;text-align:center;gap:18px;z-index:9}
+#card.open{display:flex}
+#card .big{font-size:clamp(28px,8vw,48px);font-weight:700;line-height:1.15;overflow-wrap:anywhere}
+#card .small{opacity:.6}
+#card button{margin-top:20px;height:52px;width:min(320px,100%);border-radius:14px;border:0;background:rgba(255,255,255,.15);color:#fff;font-weight:700;cursor:pointer}
+</style>
+</head>
+<body>
+<header>
+  <h1>Phiên dịch</h1>
+  <div style="display:flex;gap:8px">
+    <button class="icon" id="clear">Xoá</button>
+    <button class="icon" id="openSet">Cài đặt</button>
+  </div>
+</header>
+
+<main id="log">
+  <div class="empty" id="empty">
+    <h2>Đeo tai nghe, bấm Bật, rồi để điện thoại sáng màn hình.</h2>
+    <p id="emptyText"></p>
+    <p>Giữ trang này mở. Tắt màn hình hoặc chuyển sang app khác thì micro sẽ dừng.</p>
+  </div>
+</main>
+
+<footer>
+  <p id="status" role="status">Đã tắt</p>
+  <div class="meter" aria-hidden="true"><i id="lvl"></i></div>
+  <div class="btns">
+    <button id="show" disabled>Cho họ xem</button>
+    <button id="go">Bật</button>
+  </div>
+</footer>
+
+<dialog id="set">
+  <form class="sheet" method="dialog" id="setForm">
+    <h2>Cài đặt</h2>
+    <label>API key Gemini
+      <input id="key" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Dán key bắt đầu bằng AIza…">
+      <small>Lấy ở aistudio.google.com → Get API key. Key chỉ lưu trong trình duyệt của máy này.</small>
+    </label>
+    <label>Tôi nghe bằng <select id="myLang"></select></label>
+    <label>Người kia nói <select id="theirLang"></select></label>
+    <label class="chk"><input type="checkbox" id="mine"> Dịch lời tôi thành chữ cho họ đọc</label>
+    <small>Lời người kia được tự nhận ngôn ngữ. Mục "Người kia nói" chỉ quyết định lời bạn được dịch sang tiếng gì. Bật "Dịch lời tôi" là chạy 2 phiên dịch, tốn gấp đôi tiền API.</small>
+    <div class="row"><button id="saveSet" value="ok">Lưu</button></div>
+  </form>
+</dialog>
+
+<div id="card" role="dialog" aria-label="Bản dịch cho người đối diện">
+  <div class="big" id="cardBig"></div>
+  <div class="small" id="cardSmall"></div>
+  <button id="cardClose">Đóng</button>
+</div>
+
+<script>
+{
+const MODEL = "gemini-3.5-live-translate-preview"; // đổi ở đây nếu Google đổi tên mô hình
+const WS = "wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent";
+const GAP = 2500; // im lặng quá 2,5 giây thì sang câu mới
+
+const LANGS = [["vi","Tiếng Việt"],["en","Tiếng Anh"],["zh-Hans","Tiếng Trung (giản thể)"],["zh-Hant","Tiếng Trung (phồn thể)"],["ja","Tiếng Nhật"],["ko","Tiếng Hàn"],["th","Tiếng Thái"],["lo","Tiếng Lào"],["km","Tiếng Khmer"],["id","Tiếng Indonesia"],["ms","Tiếng Malaysia"],["fil","Tiếng Philippines"],["hi","Tiếng Hindi"],["ru","Tiếng Nga"],["fr","Tiếng Pháp"],["de","Tiếng Đức"],["es","Tiếng Tây Ban Nha"],["it","Tiếng Ý"],["pt-BR","Tiếng Bồ Đào Nha"],["ar","Tiếng Ả Rập"]];
+const nameOf = c => (LANGS.find(l => l[0] === c) || [c, c])[1];
+const $ = id => document.getElementById(id);
+const ls = {get(k, d){try{const v = localStorage.getItem(k); return v == null ? d : JSON.parse(v)}catch(e){return d}}, set(k, v){try{localStorage.setItem(k, JSON.stringify(v))}catch(e){}}};
+
+const cfg = {key: ls.get("pd.key", ""), my: ls.get("pd.my", "vi"), their: ls.get("pd.their", "en"), mine: ls.get("pd.mine", true)};
+let running = false, ctx = null, stream = null, node = null, src = null, wake = null, playAt = 0;
+let sessions = [];
+const lines = []; // {who, or, tr, el}
+const cur = {them: null, me: null};
+
+// ---------- giao diện ----------
+for (const id of ["myLang", "theirLang"]) $(id).innerHTML = LANGS.map(l => `<option value="${l[0]}">${l[1]}</option>`).join("");
+function fillSet(){ $("key").value = cfg.key; $("myLang").value = cfg.my; $("theirLang").value = cfg.their; $("mine").checked = cfg.mine; }
+function intro(){ $("emptyText").textContent = `Người nước ngoài nói gì, bạn nghe ${nameOf(cfg.my)} trong tai. ` + (cfg.mine ? `Lời bạn được dịch sang ${nameOf(cfg.their)} thành chữ, bấm "Cho họ xem" để đưa họ đọc.` : ""); }
+intro();
+const status = t => { $("status").textContent = t; };
+
+$("openSet").onclick = () => { if (running) return status("Tắt trước rồi mới đổi cài đặt"); fillSet(); $("set").showModal(); };
+$("setForm").addEventListener("submit", () => {
+  cfg.key = $("key").value.trim(); cfg.my = $("myLang").value; cfg.their = $("theirLang").value; cfg.mine = $("mine").checked;
+  ls.set("pd.key", cfg.key); ls.set("pd.my", cfg.my); ls.set("pd.their", cfg.their); ls.set("pd.mine", cfg.mine);
+  intro();
+});
+$("clear").onclick = () => { lines.length = 0; cur.them = cur.me = null; $("log").querySelectorAll(".ln").forEach(e => e.remove()); $("empty").hidden = false; $("show").disabled = true; };
+$("show").onclick = () => {
+  const l = [...lines].reverse().find(x => x.who === "me" && x.tr.trim());
+  if (!l) return;
+  $("cardBig").textContent = l.tr.trim(); $("cardSmall").textContent = l.or.trim();
+  $("card").classList.add("open");
+};
+$("cardClose").onclick = () => $("card").classList.remove("open");
+
+function add(who, or, tr){
+  const now = Date.now(), c = cur[who];
+  if (c && now - c.t < GAP) { c.l.or += or; c.l.tr += tr; c.t = now; paint(c.l); return; }
+  if (c && !c.l.tr.trim()) drop(c.l);
+  const l = {who, or, tr, el: document.createElement("div")};
+  l.el.className = "ln" + (who === "me" ? " me" : "");
+  l.el.innerHTML = '<div class="tr"></div><div class="or"></div><div class="who"></div>';
+  l.el.querySelector(".who").textContent = who === "me" ? "Bạn" : "Người kia";
+  lines.push(l); cur[who] = {l, t: now};
+  $("log").append(l.el); $("empty").hidden = true;
+  paint(l);
+}
+function paint(l){
+  l.el.querySelector(".tr").textContent = l.tr.trim();
+  l.el.querySelector(".or").textContent = l.or.trim();
+  l.el.hidden = !l.tr.trim();
+  if (l.who === "me" && l.tr.trim()) $("show").disabled = false;
+  const m = $("log"); m.scrollTop = m.scrollHeight;
+}
+function drop(l){ const i = lines.indexOf(l); if (i >= 0) lines.splice(i, 1); l.el.remove(); }
+
+// ---------- phiên dịch (WebSocket) ----------
+function Session(target, playAudio){
+  const s = {ws: null, ready: false, stopped: false, fails: 0};
+  const who = playAudio ? "them" : "me";
+  function connect(){
+    const ws = new WebSocket(`${WS}?key=${encodeURIComponent(cfg.key)}`);
+    s.ws = ws; s.ready = false;
+    ws.onopen = () => ws.send(JSON.stringify({setup: {
+      model: `models/${MODEL}`,
+      generationConfig: {
+        responseModalities: ["AUDIO"],
+        inputAudioTranscription: {},
+        outputAudioTranscription: {},
+        translationConfig: {targetLanguageCode: target, echoTargetLanguage: false}
+      }
+    }}));
+    ws.onmessage = async ev => {
+      let obj;
+      try { obj = JSON.parse(typeof ev.data === "string" ? ev.data : await ev.data.text()); } catch (e) { return; }
+      if (obj.setupComplete) { s.ready = true; s.fails = 0; if (playAudio) status("Đang nghe · giữ màn hình sáng"); }
+      if (obj.goAway) { reconnect(100); return; }
+      if (obj.error) status(obj.error.message || "Lỗi từ máy chủ");
+      const sc = obj.serverContent; if (!sc) return;
+      if (playAudio && sc.modelTurn && sc.modelTurn.parts) for (const p of sc.modelTurn.parts) if (p.inlineData && p.inlineData.data) play(p.inlineData.data);
+      if (sc.inputTranscription && sc.inputTranscription.text) add(who, sc.inputTranscription.text, "");
+      if (sc.outputTranscription && sc.outputTranscription.text) add(who, "", sc.outputTranscription.text);
+    };
+    ws.onclose = ev => {
+      if (ws !== s.ws || s.stopped) return;
+      const was = s.ready; s.ready = false;
+      if (!was) s.fails++;
+      if (s.fails >= 3) { stop(); status("Không kết nối được: " + (ev.reason || "kiểm tra API key, mạng và tên mô hình")); return; }
+      status("Mất kết nối, đang nối lại…");
+      reconnect(s.fails * 1500 + 500);
+    };
+  }
+  function reconnect(ms){
+    const old = s.ws; s.ws = null; s.ready = false;
+    try { old && old.close(); } catch (e) {}
+    setTimeout(() => { if (!s.stopped && !s.ws) connect(); }, ms);
+  }
+  s.send = b64 => { if (s.ready && s.ws && s.ws.readyState === 1) s.ws.send(JSON.stringify({realtimeInput: {audio: {data: b64, mimeType: "audio/pcm;rate=16000"}}})); };
+  s.stop = () => { s.stopped = true; try { s.ws && s.ws.close(); } catch (e) {} s.ws = null; };
+  connect();
+  return s;
+}
+
+// ---------- âm thanh ----------
+const WORKLET = `
+class Down extends AudioWorkletProcessor{
+  constructor(){super();this.r=sampleRate/16000;this.f=0;this.sum=0;this.k=0;this.out=new Int16Array(1600);this.n=0;this.sq=0}
+  process(inp){
+    const ch=inp[0]&&inp[0][0]; if(!ch) return true;
+    for(let i=0;i<ch.length;i++){
+      this.sum+=ch[i]; this.k++; this.f+=1;
+      if(this.f>=this.r){
+        this.f-=this.r; let v=this.sum/this.k; this.sum=0; this.k=0;
+        v=Math.max(-1,Math.min(1,v)); this.sq+=v*v;
+        this.out[this.n++]=v<0?v*32768:v*32767;
+        if(this.n===1600){ this.port.postMessage({pcm:this.out.buffer.slice(0),lvl:Math.sqrt(this.sq/1600)}); this.n=0; this.sq=0; }
+      }
+    }
+    return true;
+  }
+}
+registerProcessor("down",Down);`;
+
+function b64(buf){ let s = ""; const u = new Uint8Array(buf); for (let i = 0; i < u.length; i += 0x8000) s += String.fromCharCode.apply(null, u.subarray(i, i + 0x8000)); return btoa(s); }
+
+function play(data){
+  if (!ctx) return;
+  const bin = atob(data), n = bin.length >> 1;
+  if (!n) return;
+  const ab = ctx.createBuffer(1, n, 24000), out = ab.getChannelData(0);
+  for (let i = 0; i < n; i++) { let v = bin.charCodeAt(2 * i) | (bin.charCodeAt(2 * i + 1) << 8); if (v >= 32768) v -= 65536; out[i] = v / 32768; }
+  const s = ctx.createBufferSource(); s.buffer = ab; s.connect(ctx.destination);
+  playAt = Math.max(playAt, ctx.currentTime + 0.03);
+  s.start(playAt); playAt += ab.duration;
+}
+
+async function lockScreen(){ try { if ("wakeLock" in navigator) wake = await navigator.wakeLock.request("screen"); } catch (e) {} }
+document.addEventListener("visibilitychange", () => {
+  if (!running) return;
+  if (document.visibilityState === "visible") { lockScreen(); if (ctx && ctx.state !== "running") ctx.resume(); status("Đang nghe · giữ màn hình sáng"); }
+});
+
+async function start(){
+  if (!cfg.key) { fillSet(); $("set").showModal(); return status("Hãy dán API key Gemini trước"); }
+  $("go").disabled = true; status("Đang mở micro…");
+  try {
+    ctx = new (window.AudioContext || window.webkitAudioContext)();
+    await ctx.resume();
+    stream = await navigator.mediaDevices.getUserMedia({audio: {channelCount: 1, echoCancellation: true, noiseSuppression: true, autoGainControl: true}});
+    await ctx.audioWorklet.addModule(URL.createObjectURL(new Blob([WORKLET], {type: "application/javascript"})));
+    src = ctx.createMediaStreamSource(stream);
+    node = new AudioWorkletNode(ctx, "down");
+    const mute = ctx.createGain(); mute.gain.value = 0;
+    src.connect(node); node.connect(mute); mute.connect(ctx.destination);
+  } catch (e) {
+    cleanupAudio(); $("go").disabled = false;
+    return status(e && e.name === "NotAllowedError" ? "Bạn chưa cho phép micro. Vào cài đặt trình duyệt để bật lại." : "Không mở được micro: " + (e && e.message || e));
+  }
+  sessions = [Session(cfg.my, true)];
+  if (cfg.mine && cfg.their !== cfg.my) sessions.push(Session(cfg.their, false));
+  node.port.onmessage = ev => {
+    $("lvl").style.width = Math.min(100, ev.data.lvl * 400) + "%";
+    const d = b64(ev.data.pcm);
+    for (const s of sessions) s.send(d);
+  };
+  playAt = 0; running = true; lockScreen();
+  $("go").disabled = false; $("go").textContent = "Tắt"; $("go").classList.add("on");
+  status("Đang kết nối…");
+}
+
+function cleanupAudio(){
+  try { node && (node.port.onmessage = null, node.disconnect()); } catch (e) {}
+  try { src && src.disconnect(); } catch (e) {}
+  if (stream) stream.getTracks().forEach(t => t.stop());
+  if (ctx) ctx.close().catch(() => {});
+  node = src = stream = ctx = null;
+}
+
+function stop(){
+  running = false;
+  sessions.forEach(s => s.stop()); sessions = [];
+  cleanupAudio();
+  try { wake && wake.release(); } catch (e) {} wake = null;
+  $("lvl").style.width = "0";
+  $("go").textContent = "Bật"; $("go").classList.remove("on");
+  for (const w of ["them", "me"]) { const c = cur[w]; if (c && !c.l.tr.trim()) drop(c.l); cur[w] = null; }
+  status("Đã tắt");
+}
+
+$("go").onclick = () => running ? stop() : start();
+if (!cfg.key) { fillSet(); try { $("set").showModal(); } catch (e) {} }
+}
+</script>
+</body>
+</html>
